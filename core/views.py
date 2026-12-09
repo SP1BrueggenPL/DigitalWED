@@ -1,35 +1,48 @@
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
-from django.contrib.auth import login
-from django.contrib.auth.hashers import make_password
+import logging
+from django.contrib.auth import authenticate, login
+from django.contrib.auth.hashers import check_password
+from django.contrib.auth.models import User
+from django.contrib.auth.password_validation import validate_password
 from django.contrib import messages
-from django.core import signing
 from django import forms
+from .accounts import normalize_login, is_locked, register_failure, clear_failures
 from .models import UserProfile
-from .backends import ChipAuthBackend
-from .permissions import GROUP_MECHANICY, GROUP_ELEKTRYCY
+from .permissions import GROUP_MECHANICY, GROUP_ELEKTRYCY, is_admin
 from django.utils.http import url_has_allowed_host_and_scheme
+
+logger = logging.getLogger(__name__)
 
 
 class ZmienHasloForm(forms.Form):
     haslo_nowe = forms.CharField(
         widget=forms.PasswordInput(attrs={'class': 'form-control', 'autofocus': True}),
         label='Nowe hasło',
-        min_length=6,
     )
     haslo_powtorz = forms.CharField(
         widget=forms.PasswordInput(attrs={'class': 'form-control'}),
         label='Powtórz nowe hasło',
     )
 
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+
+    def clean_haslo_nowe(self):
+        pw = self.cleaned_data['haslo_nowe']
+        validate_password(pw, self.user)
+        if self.user is not None and self.user.check_password(pw):
+            raise forms.ValidationError('Nowe hasło musi być inne niż dotychczasowe.')
+        return pw
+
     def clean(self):
         cd = super().clean()
-        if cd.get('haslo_nowe') != cd.get('haslo_powtorz'):
+        if cd.get('haslo_nowe') and cd.get('haslo_nowe') != cd.get('haslo_powtorz'):
             raise forms.ValidationError('Hasła się nie zgadzają.')
         return cd
 
 
-CHIP_TOKEN_SALT = 'login-chip'
 
 ALL_PROCESSES = [
     {
@@ -57,78 +70,52 @@ def _safe_next(request, url):
     return bool(url) and url_has_allowed_host_and_scheme(url, allowed_hosts={request.get_host()})
 
 
-def chip_login_step1(request):
-    """Krok 1: wpisanie numeru chip."""
-    if request.user.is_authenticated:
-        return redirect('dashboard')
-    next_url = request.GET.get('next', '')
-    if _safe_next(request, next_url):
-        request.session['login_next'] = next_url
-    error = None
-    if request.method == 'POST':
-        chip = request.POST.get('chip_number', '').strip()
-        if not chip:
-            error = 'Podaj numer chip.'
-        else:
-            try:
-                UserProfile.objects.get(chip_number=chip)
-                request.session['login_chip'] = chip
-                return redirect('login_kod')
-            except UserProfile.DoesNotExist:
-                error = 'Nieznany numer chip.'
-    return render(request, 'core/login_chip.html', {'error': error})
-
-
-def chip_login_step2(request):
-    """Krok 2: ustawienie lub weryfikacja kodu autoryzacyjnego."""
-    if request.user.is_authenticated:
-        return redirect('dashboard')
-    chip = request.session.get('login_chip')
-    if not chip and request.method == 'POST':
-        # Sesja mogła zostać utracona między krokami (np. podwójne wysłanie formularza).
-        try:
-            chip = signing.loads(request.POST.get('chip_token', ''), salt=CHIP_TOKEN_SALT, max_age=900)
-        except signing.BadSignature:
-            chip = None
-    profile = UserProfile.objects.select_related('user').filter(chip_number=chip).first() if chip else None
+def _legacy_admin(login_name, secret):
+    """Przejściowo: administrator bez ustawionego hasła loguje się ostatni raz
+    numerem chip i dawnym kodem autoryzacyjnym, po czym musi ustawić hasło."""
+    profile = (UserProfile.objects.select_related('user')
+               .filter(chip_number=login_name, auth_code_set=True).first())
     if not profile:
-        return redirect('login')
-    first_time = not profile.auth_code_set
+        return None
+    user = profile.user
+    if user.has_usable_password() or not user.is_active or not is_admin(user):
+        return None
+    if not check_password(secret, profile.auth_code):
+        return None
+    profile.must_change_password = True
+    profile.save(update_fields=['must_change_password'])
+    return user
+
+
+def login_view(request):
+    """Logowanie loginem i hasłem."""
+    if request.user.is_authenticated:
+        return redirect('dashboard')
+    next_url = request.POST.get('next') or request.GET.get('next', '')
+    if not _safe_next(request, next_url):
+        next_url = ''
     error = None
-
+    login_name = ''
     if request.method == 'POST':
-        kod = request.POST.get('auth_code', '').strip()
-        if first_time:
-            kod2 = request.POST.get('auth_code2', '').strip()
-            if len(kod) < 4:
-                error = 'Kod musi mieć co najmniej 4 znaki.'
-            elif kod != kod2:
-                error = 'Kody się nie zgadzają.'
-            elif not profile.user.is_active:
-                error = 'Konto jest nieaktywne. Skontaktuj się z administratorem.'
-            else:
-                profile.auth_code = make_password(kod)
-                profile.auth_code_set = True
-                profile.save()
-                first_time = False
-        if not error:
-            user = ChipAuthBackend().authenticate(request, chip_number=chip, auth_code=kod)
-            if user:
-                next_url = request.session.get('login_next') or request.POST.get('next', '')
-                login(request, user, backend='core.backends.ChipAuthBackend')
-                request.session.pop('login_chip', None)
-                request.session.pop('login_next', None)
-                if _safe_next(request, next_url):
-                    return redirect(next_url)
-                return redirect('dashboard')
-            error = 'Nieprawidłowy kod autoryzacyjny.'
-
-    return render(request, 'core/login_kod.html', {
-        'first_time': first_time,
-        'error': error,
-        'chip_token': signing.dumps(chip, salt=CHIP_TOKEN_SALT),
-        'next': request.session.get('login_next', '') or request.POST.get('next', ''),
-    })
+        login_name = normalize_login(request.POST.get('username'))
+        password = request.POST.get('password', '')
+        if not login_name or not password:
+            error = 'Podaj login i hasło.'
+        elif is_locked(request, login_name):
+            error = 'Zbyt wiele nieudanych prób. Spróbuj ponownie za 15 minut.'
+        else:
+            existing = User.objects.filter(username__iexact=login_name).first()
+            user = authenticate(request, username=existing.username if existing else login_name, password=password)
+            if user is None:
+                user = _legacy_admin(login_name, password)
+            if user is not None:
+                clear_failures(request, login_name)
+                login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+                return redirect(next_url or 'dashboard')
+            register_failure(request, login_name)
+            logger.warning('Nieudane logowanie: %s', login_name)
+            error = 'Nieprawidłowy login lub hasło.'
+    return render(request, 'core/login.html', {'error': error, 'next': next_url, 'login_name': login_name})
 
 
 @login_required
@@ -145,19 +132,19 @@ def dashboard(request):
 @login_required
 def zmien_haslo(request):
     if request.method == 'POST':
-        form = ZmienHasloForm(request.POST)
+        form = ZmienHasloForm(request.POST, user=request.user)
         if form.is_valid():
             request.user.set_password(form.cleaned_data['haslo_nowe'])
             request.user.save()
-            try:
-                request.user.profile.must_change_password = False
-                request.user.profile.save()
-            except Exception:
-                pass
+            profile, _ = UserProfile.objects.get_or_create(user=request.user)
+            profile.must_change_password = False
+            profile.auth_code, profile.auth_code_set = '', False
+            profile.save()
             from django.contrib.auth import update_session_auth_hash
             update_session_auth_hash(request, request.user)
             messages.success(request, 'Hasło zostało zmienione. Możesz teraz korzystać z platformy.')
             return redirect('dashboard')
     else:
-        form = ZmienHasloForm()
-    return render(request, 'core/zmien_haslo.html', {'form': form})
+        form = ZmienHasloForm(user=request.user)
+    wymuszona = bool(getattr(getattr(request.user, 'profile', None), 'must_change_password', False))
+    return render(request, 'core/zmien_haslo.html', {'form': form, 'wymuszona': wymuszona})

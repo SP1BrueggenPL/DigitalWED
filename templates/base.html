@@ -54,6 +54,7 @@
       <span class="sidebar-icon">👤</span> Użytkownicy i role
     </a>
     {% endif %}
+    <a href="{% url 'zmien_haslo' %}" class="sidebar-link"><span class="sidebar-icon">🔑</span> Zmień hasło</a>
     <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="sidebar-link" style="background:none;border:none;width:100%;text-align:left;cursor:pointer;padding:0;font:inherit;color:inherit"><span class="sidebar-icon">↩</span> Wyloguj</button></form>
   </div>
 </nav>

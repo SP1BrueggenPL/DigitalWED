@@ -62,7 +62,7 @@ TEMPLATES = [
 WSGI_APPLICATION = 'wed_platform.wsgi.application'
 
 AUTHENTICATION_BACKENDS = [
-    'core.backends.ChipAuthBackend',
+    'django.contrib.auth.backends.ModelBackend',
 ]
 
 import dj_database_url
@@ -86,7 +86,7 @@ else:
 
 AUTH_PASSWORD_VALIDATORS = [
     {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 10}},
     {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
     {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
 ]
@@ -118,6 +118,14 @@ APP_BASE_URL = os.environ.get(
 LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
+
+# Sesja: wylogowanie po 12 h, ciasteczka tylko po HTTPS poza trybem deweloperskim
+SESSION_COOKIE_AGE = 12 * 60 * 60
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = 'Lax'
+if not DEBUG:
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 LOGGING = {
     'version': 1,

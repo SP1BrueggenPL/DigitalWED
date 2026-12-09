@@ -27,7 +27,7 @@
           <div class="uf-label">{{ field.label }}</div>
           <div class="uf-checkgroup">{{ field }}</div>
 
-        {% elif field.name == 'is_active' %}
+        {% elif field.name == 'is_active' or field.name == 'must_change' %}
           <label class="uf-bool">{{ field }}<span>{{ field.label }}</span></label>
 
         {% else %}
@@ -37,6 +37,7 @@
           {{ field }}
         {% endif %}
 
+        {% if field.help_text %}<div style="font-size:12px;color:var(--brand-muted);margin-top:4px">{{ field.help_text }}</div>{% endif %}
         {% if field.errors %}
         <div class="uf-error">{% for e in field.errors %}{{ e }}{% endfor %}</div>
         {% endif %}

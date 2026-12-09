@@ -20,8 +20,9 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th>Użytkownik</th>
+          <th>Login</th>
           <th>Imię i nazwisko</th>
+          <th>E-mail</th>
           <th>Grupy</th>
           <th>Status</th>
           <th></th>
@@ -32,6 +33,7 @@
         <tr {% if not u.is_active %}style="opacity:0.5"{% endif %}>
           <td><strong>{{ u.username }}</strong>{% if u.is_superuser %} <span class="status-chip" style="background:#F0E2E6;color:var(--brand-primary);font-size:10px">superuser</span>{% endif %}</td>
           <td>{{ u.get_full_name|default:"—" }}</td>
+          <td>{{ u.email|default:"—" }}</td>
           <td>
             {% for g in u.groups.all %}
               <span class="status-chip status-chip--info" style="margin-right:3px;margin-bottom:3px">{{ g.name }}</span>
@@ -44,6 +46,11 @@
               <span class="status-chip status-chip--done">Aktywny</span>
             {% else %}
               <span class="status-chip status-chip--warn">Nieaktywny</span>
+            {% endif %}
+            {% if not u.has_usable_password %}
+              <span class="status-chip status-chip--warn">Brak hasła</span>
+            {% elif u.profile.must_change_password %}
+              <span class="status-chip status-chip--info">Hasło startowe</span>
             {% endif %}
           </td>
           <td style="white-space:nowrap">
