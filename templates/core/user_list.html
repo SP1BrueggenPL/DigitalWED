@@ -20,7 +20,7 @@
     <table class="data-table">
       <thead>
         <tr>
-          <th>Login</th>
+          <th>Numer chip</th>
           <th>Imię i nazwisko</th>
           <th>E-mail</th>
           <th>Grupy</th>
@@ -31,7 +31,7 @@
       <tbody>
         {% for u in users %}
         <tr {% if not u.is_active %}style="opacity:0.5"{% endif %}>
-          <td><strong>{{ u.username }}</strong>{% if u.is_superuser %} <span class="status-chip" style="background:#F0E2E6;color:var(--brand-primary);font-size:10px">superuser</span>{% endif %}</td>
+          <td><strong>{{ u.profile.chip_number|default:"—" }}</strong>{% if u.is_superuser %} <span class="status-chip" style="background:#F0E2E6;color:var(--brand-primary);font-size:10px">superuser</span>{% endif %}</td>
           <td>{{ u.get_full_name|default:"—" }}</td>
           <td>{{ u.email|default:"—" }}</td>
           <td>
@@ -47,15 +47,12 @@
             {% else %}
               <span class="status-chip status-chip--warn">Nieaktywny</span>
             {% endif %}
-            {% if not u.has_usable_password %}
-              <span class="status-chip status-chip--warn">Brak hasła</span>
-            {% elif u.profile.must_change_password %}
-              <span class="status-chip status-chip--info">Hasło startowe</span>
+            {% if not u.profile.chip_number %}
+              <span class="status-chip status-chip--warn">Brak chipa</span>
             {% endif %}
           </td>
           <td style="white-space:nowrap">
             <a href="{% url 'user_edit' u.pk %}" class="btn btn-secondary btn-sm">Edytuj</a>
-            <a href="{% url 'user_password' u.pk %}" class="btn btn-secondary btn-sm">Zmień hasło</a>
           </td>
         </tr>
         {% endfor %}

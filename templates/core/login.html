@@ -17,14 +17,10 @@
 
     <form method="post">
       {% csrf_token %}
-      <div class="form-group" style="margin-bottom:14px">
-        <label>Login</label>
-        <input type="text" name="username" class="form-control" value="{{ login_name }}" autofocus required
-               autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
-      </div>
       <div class="form-group" style="margin-bottom:20px">
-        <label>Hasło</label>
-        <input type="password" name="password" class="form-control" required autocomplete="current-password">
+        <label>Numer chip</label>
+        <input type="text" name="chip_number" class="form-control" autofocus required
+               autocomplete="off" inputmode="numeric" placeholder="np. 12345">
       </div>
       <input type="hidden" name="next" value="{{ next }}">
       {% if error %}

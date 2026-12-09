@@ -20,31 +20,25 @@
       <span class="status-chip status-chip--info">Bez zmian: {{ licz.same }}</span>
       <span class="status-chip status-chip--warn">Błędy: {{ licz.error }}</span>
     </p>
-    {% if sa_hasla %}
-    <div class="alert alert-error" style="margin-bottom:12px">
-      <strong>Hasła startowe są widoczne tylko teraz.</strong> Skopiuj tabelę przed opuszczeniem strony – po jej zamknięciu haseł nie da się odczytać (można jedynie nadać nowe). Każda z tych osób zmieni hasło przy pierwszym logowaniu.
-    </div>
-    {% endif %}
     {% if licz.error %}
-    <div class="alert alert-error" style="margin-bottom:12px">Wiersze z błędami nie zostały zaimportowane. Popraw je w pliku i wgraj plik ponownie – pozostałe osoby nie zostaną zdublowane, a ich hasła się nie zmienią.</div>
+    <div class="alert alert-error" style="margin-bottom:12px">Wiersze z błędami nie zostały zaimportowane. Popraw je w pliku i wgraj plik ponownie – pozostałe osoby nie zostaną zdublowane.</div>
     {% endif %}
     {% if results %}
     <div style="overflow-x:auto">
     <table class="data-table">
-      <thead><tr><th>Wiersz</th><th>Osoba</th><th>Status</th><th>Login</th><th>Hasło startowe</th><th>Szczegóły</th></tr></thead>
+      <thead><tr><th>Wiersz</th><th>Osoba</th><th>Chip</th><th>Status</th><th>Szczegóły</th></tr></thead>
       <tbody>
         {% for r in results %}
         <tr>
           <td>{{ r.n }}</td>
           <td>{{ r.kto|default:"—" }}</td>
+          <td>{{ r.chip|default:"—" }}</td>
           <td>
             {% if r.status == 'error' %}<span class="status-chip status-chip--warn">Błąd</span>
             {% elif r.status == 'added' %}<span class="status-chip status-chip--done">Dodano</span>
             {% elif r.status == 'updated' %}<span class="status-chip status-chip--done">Zaktualizowano</span>
             {% else %}<span class="status-chip status-chip--info">Bez zmian</span>{% endif %}
           </td>
-          <td>{{ r.login|default:"—" }}</td>
-          <td>{% if r.haslo == 'z pliku' %}<span style="color:var(--brand-muted)">z pliku</span>{% elif r.haslo %}<code style="user-select:all">{{ r.haslo }}</code>{% else %}—{% endif %}</td>
           <td>{{ r.opis }}</td>
         </tr>
         {% endfor %}
@@ -61,20 +55,15 @@
 <div class="card form-section" style="max-width:760px">
   <div class="card-body">
     <ol style="margin:0 0 16px 18px;line-height:1.7">
-      <li><a href="{% url 'user_import_template' %}">Pobierz szablon Excel</a> i wypełnij: Imię, Nazwisko, E-mail, Login, Hasło, Grupy.</li>
-      <li><strong>Login</strong> pusty = zostanie utworzony jako <code>imie.nazwisko</code>. <strong>Hasło</strong> puste = losowe hasło startowe pokazane raz w wyniku importu.</li>
+      <li><a href="{% url 'user_import_template' %}">Pobierz szablon Excel</a> i wypełnij: Imię, Nazwisko, E-mail, Chip, Grupy.</li>
+      <li><strong>Chip</strong> jest wymagany – tym numerem osoba się loguje.</li>
       <li>Grupy oddziel średnikiem lub przecinkiem. Dostępne: {% for g in grupy %}<strong>{{ g }}</strong>{% if not forloop.last %}, {% endif %}{% endfor %}.</li>
-      <li>Osoby już istniejące są <strong>aktualizowane</strong> (rozpoznanie po e-mailu lub loginie). Dla kont założonych na numer chip dodaj kolumnę <strong>Chip</strong> z dawnym numerem.</li>
+      <li>Osoby już istniejące są <strong>aktualizowane</strong> (rozpoznanie po numerze chip, a gdy go nie ma – po e-mailu).</li>
       <li>Puste pola nie kasują danych, a puste Grupy zostawiają grupy bez zmian.</li>
     </ol>
-    <form method="post" enctype="multipart/form-data" autocomplete="off">
+    <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
-      <input type="file" name="plik" accept=".xlsx" class="form-control" required style="margin-bottom:14px">
-      <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:16px;font-size:13px">
-        <input type="checkbox" name="nadpisz_hasla" value="1" style="margin-top:3px">
-        <span>Nadpisz hasła osób, które mają już ustawione hasło, wartością z kolumny „Hasło”.<br>
-        <span style="color:var(--brand-muted)">Bez zaznaczenia hasło dostają tylko nowe osoby i konta bez hasła.</span></span>
-      </label>
+      <input type="file" name="plik" accept=".xlsx" class="form-control" required style="margin-bottom:16px">
       <button type="submit" class="btn btn-primary">Importuj</button>
     </form>
   </div>
