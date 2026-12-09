@@ -4,25 +4,32 @@
 "use strict";
 var CFG = JSON.parse(document.getElementById("elektryk-config").textContent);
 var LIMITS = CFG.limits;
+function csrf(){ return document.querySelector("[name=csrfmiddlewaretoken]").value; }
 var NAMES = {
-  sol_mag: { prod: "Sól zmiękczająca", unit: "worków" },
-  p138_mag: { prod: "Eurocept P138S", unit: "l" },
-  d280_mag: { prod: "Eurocept D280", unit: "l" }
+  sol: { prod: "Sól zmiękczająca", unit: "worków", short: "Sól" },
+  p138: { prod: "Eurocept P138S", unit: "l", short: "P138S" },
+  d280: { prod: "Eurocept D280", unit: "l", short: "D280" }
 };
+var PROD = {
+  sol: { use: "sol_wsyp", stan: "sol_stan_po", legacy: "sol_mag", verb: "Wsypano", u: "worki", int: true },
+  p138: { use: "p138_dol", stan: "p138_stan_po", legacy: "p138_mag", verb: "Dolano", u: "l", int: false },
+  d280: { use: "d280_dol", stan: "d280_stan_po", legacy: "d280_mag", verb: "Dolano", u: "l", int: false }
+};
+var PKEYS = ["sol","p138","d280"];
 var STEPS = [
   { title: "Rozpoczęcie kontroli", help: "Data i godzina zapisują się automatycznie w chwili otwarcia formularza.", fields: [{ key: "start", type: "auto" }] },
-  { title: "Sól zmiękczająca", help: "Wpisz stany po dosypaniu soli.", fields: [
+  { title: "Sól zmiękczająca", help: "Wpisz poziomy w zbiornikach po dosypaniu i liczbę wsypanych worków. Stan magazynu zmniejszy się automatycznie.", fields: [
     { key: "sol_duzy", type: "percent", label: "Poziom w zbiorniku dużym po dosypaniu" },
     { key: "sol_maly", type: "percent", label: "Poziom w zbiorniku małym po dosypaniu" },
-    { key: "sol_mag", type: "number", label: "Stan na magazynie po dosypaniu", unit: "worki", unitLong: "worków", int: true, limit: LIMITS.sol_mag }
+    { key: "sol_wsyp", type: "number", label: "Ilość wsypanych worków", unit: "worki", unitLong: "worków", int: true, stockCalc: true, prod: "sol" }
   ]},
-  { title: "Eurocept P138S", help: "Wpisz stany po dolaniu środka.", fields: [
+  { title: "Eurocept P138S", help: "Wpisz poziom w zbiorniku po dolaniu i ile litrów dolano. Stan magazynu zmniejszy się automatycznie.", fields: [
     { key: "p138_zb", type: "percent", label: "Poziom w zbiorniku po dolaniu" },
-    { key: "p138_mag", type: "number", label: "Ilość na magazynie po dolaniu", unit: "l", unitLong: "l", limit: LIMITS.p138_mag }
+    { key: "p138_dol", type: "number", label: "Ilość dolana do zbiornika", unit: "l", unitLong: "l", stockCalc: true, prod: "p138" }
   ]},
-  { title: "Eurocept D280", help: "Wpisz stany po dolaniu środka.", fields: [
+  { title: "Eurocept D280", help: "Wpisz poziom w zbiorniku po dolaniu i ile litrów dolano. Stan magazynu zmniejszy się automatycznie.", fields: [
     { key: "d280_zb", type: "percent", label: "Poziom w zbiorniku po dolaniu" },
-    { key: "d280_mag", type: "number", label: "Ilość na magazynie po dolaniu", unit: "l", unitLong: "l", limit: LIMITS.d280_mag }
+    { key: "d280_dol", type: "number", label: "Ilość dolana do zbiornika", unit: "l", unitLong: "l", stockCalc: true, prod: "d280" }
   ]},
   { title: "Kontrola zrzutu wody do kanału", help: "Podaj przyczynę zrzutu.", fields: [{ key: "zrzut", type: "reason" }] },
   { title: "Kolektor C.O.", help: "Sprawdź i skoryguj nastawy zaworów i pomp na kolektorze C.O.", fields: [{ key: "co", type: "okgroup", items: [
@@ -68,6 +75,49 @@ function toast(msg, isErr){ var t=$("toast"); t.textContent=msg; t.className = "
 
 var state = { step: 0, v: {}, raw: {}, saving: false, done: null };
 var dbReady = true;
+var entries = CFG.entries, deliveries = CFG.deliveries, entriesLoaded = true, isEditor = !!CFG.isEditor;
+function renderToday(){
+  ["today-f","today-r"].forEach(function(id){
+    var b = $(id); if (!b) return;
+    if (!entriesLoaded){ b.hidden = true; return; }
+    var key = dDate(new Date().toISOString());
+    var todays = entries.filter(function(e){ return dDate(e.d.start) === key; });
+    b.hidden = false; b.textContent = "";
+    var base = id === "today-f" ? "app-today" : "app-today-r";
+    if (todays.length){
+      var first = todays[todays.length-1];
+      b.className = "alert alert-success " + base;
+      b.appendChild(el("b",{text:"✓ Dzisiejsza kontrola wypełniona"}));
+      b.appendChild(document.createTextNode(" – " + key + ", godz. " + dTime(first.d.start) + (todays.length > 1 ? " (wpisów dziś: " + todays.length + ")" : "") + "."));
+    } else {
+      b.className = "alert alert-error " + base;
+      b.appendChild(el("b",{text:"Dzisiejsza kontrola nie została jeszcze wypełniona"}));
+      b.appendChild(document.createTextNode(" (" + key + ")." + (id === "today-f" ? " Wypełnij formularz poniżej." : "")));
+    }
+  });
+}
+var ledgers = {};
+function delivProd(d){ return d.produkt || "sol"; }
+function delivQty(d){ return typeof d.ilosc === "number" ? d.ilosc : d.worki; }
+function computeLedger(){
+  PKEYS.forEach(function(p){
+    var ev = [];
+    deliveries.forEach(function(x){ var d = x.d; var n = d && delivQty(d); if (d && delivProd(d) === p && typeof n === "number" && d.data) ev.push({ t:d.data, kind: d.typ === "inwentaryzacja" ? "set" : "add", n:n, o:0 }); });
+    entries.forEach(function(e){ var n = e.d[PROD[p].use]; if (typeof n === "number") ev.push({ t:e.d.start, kind:"use", n:n, id:e.id, o:1 }); });
+    ev.sort(function(a,b){ return a.t < b.t ? -1 : a.t > b.t ? 1 : a.o - b.o; });
+    var s = null, after = {};
+    ev.forEach(function(x){ if (x.kind === "set") s = x.n; else if (x.kind === "add") s = (s||0) + x.n; else { s = (s||0) - x.n; after[x.id] = s; } });
+    if (s !== null) s = Math.round(s*1000)/1000;
+    for (var k in after) after[k] = Math.round(after[k]*1000)/1000;
+    ledgers[p] = { has: ev.length > 0, current: s, lastDate: ev.length ? ev[ev.length-1].t : null, after: after };
+  });
+}
+computeLedger();
+function stanPo(e, p){ var L = ledgers[p]; if (L && L.after[e.id] !== undefined) return L.after[e.id]; var lg = e.d[PROD[p].legacy]; return typeof lg === "number" ? lg : null; }
+function projected(p, n){ var L = ledgers[p]; return (L && L.has) ? Math.round(((L.current||0) - (isNaN(n) || typeof n !== "number" ? 0 : n))*1000)/1000 : null; }
+function bags(n){ if (typeof n !== "number" || !isFinite(n)) return "–"; var a = Math.abs(n), w = a === 1 ? "worek" : (a%10>=2 && a%10<=4 && (a%100<12 || a%100>14)) ? "worki" : "worków"; return fmt(n) + " " + w; }
+function qty(p, v){ if (typeof v !== "number" || !isFinite(v)) return "–"; return p === "sol" ? bags(v) : fmt(v) + " l"; }
+function valOf(p, d){ return d[PROD[p].stan]; }
 
 function newEntry(){
   state.step = 0; state.v = { start: new Date().toISOString() }; state.raw = {}; state.done = null; state.saving = false;
@@ -119,7 +169,7 @@ function validateStep(i){
 function validateStepSilent(i){ var ok = true; (STEPS[i].fields||[]).forEach(function(f){ if (validateField(f)) ok = false; }); return ok; }
 function lowItems(v){
   var out = [];
-  ["sol_mag","p138_mag","d280_mag"].forEach(function(k){ if (typeof v[k] === "number" && v[k] < LIMITS[k]) out.push(k); });
+  PKEYS.forEach(function(p){ var s = v[PROD[p].stan]; if (typeof s === "number" && s < LIMITS[p]) out.push(p); });
   return out;
 }
 
@@ -145,6 +195,18 @@ function renderField(f){
     var errEl = el("div",{class:"app-err","data-err":f.key});
     var note = f.limit !== undefined ? el("div",{class:"alert alert-error",hidden:true}) : null;
     var fill = null;
+    var stockInfo = f.stockCalc ? el("div",{class:"alert app-info"}) : null;
+    function updStock(n){
+      if (!stockInfo) return;
+      var pk = f.prod, L = ledgers[pk] || {};
+      stockInfo.textContent = "";
+      if (!L.has){ stockInfo.className = "alert app-info"; stockInfo.textContent = "Brak danych o stanie magazynu (" + NAMES[pk].prod + "). Dział techniczny musi wpisać inwentaryzację lub dostawę w rejestrze."; return; }
+      var pr = projected(pk, n);
+      var low = pr < LIMITS[pk];
+      stockInfo.className = "alert " + (low ? "alert-error" : "app-info");
+      stockInfo.appendChild(el("b",{text:"Na magazynie zostanie: " + qty(pk, pr)}));
+      stockInfo.appendChild(document.createTextNode(" (teraz: " + qty(pk, L.current||0) + ")." + (low ? " To poniżej progu " + LIMITS[pk] + " " + NAMES[pk].unit + " – po wysłaniu zgłoszenie trafi e-mailem do odbiorców powiadomień." : "")));
+    }
     function upd(){
       r[f.key] = input.value;
       var n = parseNum(input.value);
@@ -153,9 +215,10 @@ function renderField(f){
         if (!isNaN(n) && n < f.limit){
           note.hidden = false; note.textContent = "";
           note.appendChild(el("b",{text:"Poniżej progu " + f.limit + " " + f.unitLong + "."}));
-          note.appendChild(document.createTextNode(" Po wysłaniu formularza zgłoszenie trafi e-mailem do odbiorców powiadomień."));
+          note.appendChild(document.createTextNode(" Po wysłaniu formularza pojawi się przycisk zgłoszenia zamówienia do działu technicznego."));
         } else note.hidden = true;
       }
+      updStock(n);
       errEl.textContent = ""; input.classList.remove("is-invalid");
     }
     input.addEventListener("input", upd);
@@ -168,7 +231,7 @@ function renderField(f){
     var lr = el("div",{class:"app-labelrow"},[ el("label",{for:id,text:f.label}) ]);
     if (f.limit !== undefined) lr.appendChild(el("span",{class:"badge badge-gold",text:"próg: " + f.limit + " " + f.unitLong}));
     setTimeout(upd,0);
-    return el("div",{class:"form-group app-field"},[ lr, el("div",{class:"app-inrow"},row), errEl, note ]);
+    return el("div",{class:"form-group app-field"},[ lr, el("div",{class:"app-inrow"},row), errEl, note, stockInfo ]);
   }
   if (f.type === "reason"){
     var other = el("input",{ class:"form-control app-text app-other", type:"text", placeholder:"Opisz przyczynę…", "aria-label":"Inna przyczyna" });
@@ -277,9 +340,10 @@ function renderSummary(box){
     ]));
   }
   sec("Rozpoczęcie", 0, [ dField("Data i godzina", dDate(v.start)+", "+dTime(v.start)) ]);
-  sec("Sól zmiękczająca", 1, [ dField("Zbiornik duży", fmt(v.sol_duzy)+" %"), dField("Zbiornik mały", fmt(v.sol_maly)+" %"), dField("Magazyn", fmt(v.sol_mag)+" worków", v.sol_mag < LIMITS.sol_mag) ]);
-  sec("Eurocept P138S", 2, [ dField("Zbiornik", fmt(v.p138_zb)+" %"), dField("Magazyn", fmt(v.p138_mag)+" l", v.p138_mag < LIMITS.p138_mag) ]);
-  sec("Eurocept D280", 3, [ dField("Zbiornik", fmt(v.d280_zb)+" %"), dField("Magazyn", fmt(v.d280_mag)+" l", v.d280_mag < LIMITS.d280_mag) ]);
+  function stockF(p){ var u = v[PROD[p].use], pr = projected(p, u); return [ dField(PROD[p].verb, qty(p, u)), dField("Stan magazynu po", pr === null ? "brak danych" : qty(p, pr), pr !== null && pr < LIMITS[p]) ]; }
+  sec("Sól zmiękczająca", 1, [ dField("Zbiornik duży", fmt(v.sol_duzy)+" %"), dField("Zbiornik mały", fmt(v.sol_maly)+" %") ].concat(stockF("sol")));
+  sec("Eurocept P138S", 2, [ dField("Zbiornik", fmt(v.p138_zb)+" %") ].concat(stockF("p138")));
+  sec("Eurocept D280", 3, [ dField("Zbiornik", fmt(v.d280_zb)+" %") ].concat(stockF("d280")));
   sec("Zrzut wody do kanału", 4, [ dField("Przyczyna", v.zrzut==="Inna" ? "Inna: "+(v.zrzut_inna||"") : v.zrzut) ]);
   sec("Kolektor C.O.", 5, STEPS[5].fields[0].items.map(function(it){ return dField(it[1], (v[it[0]+"_n"]||"").trim()); }));
   sec("Pomiary", 6, [ dField("Ciśnienie wody miejskiej", fmt(v.cisnienie)+" bar"), dField("Licznik wody schładzacza", fmt(v.licznik_schl)), dField("Licznik stacji zmiękczania", fmt(v.licznik_zm)), dField("Pracująca kolumna", v.kolumna) ]);
@@ -289,8 +353,9 @@ function renderSummary(box){
 function buildDoc(){
   var v = state.v, d = {
     start: v.start,
-    sol_duzy: v.sol_duzy, sol_maly: v.sol_maly, sol_mag: v.sol_mag,
-    p138_zb: v.p138_zb, p138_mag: v.p138_mag, d280_zb: v.d280_zb, d280_mag: v.d280_mag,
+    sol_duzy: v.sol_duzy, sol_maly: v.sol_maly, sol_wsyp: v.sol_wsyp, sol_stan_po: projected("sol", v.sol_wsyp),
+    p138_zb: v.p138_zb, p138_dol: v.p138_dol, p138_stan_po: projected("p138", v.p138_dol),
+    d280_zb: v.d280_zb, d280_dol: v.d280_dol, d280_stan_po: projected("d280", v.d280_dol),
     zrzut: v.zrzut, zrzut_inna: v.zrzut === "Inna" ? (v.zrzut_inna||"").trim().slice(0,200) : "",
     pompa1_n: (v.pompa1_n||"").trim(), pompa2_n: (v.pompa2_n||"").trim(), pompa3_n: (v.pompa3_n||"").trim(), pompa4_n: (v.pompa4_n||"").trim(), zawor1_n: (v.zawor1_n||"").trim(), zawor2_n: (v.zawor2_n||"").trim(),
     cisnienie: v.cisnienie, licznik_schl: v.licznik_schl, licznik_zm: v.licznik_zm,
@@ -307,13 +372,17 @@ async function submit(){
   try {
     var resp = await fetch(CFG.submitUrl, {
       method: "POST", credentials: "same-origin",
-      headers: { "Content-Type": "application/json", "X-CSRFToken": document.querySelector("[name=csrfmiddlewaretoken]").value },
+      headers: { "Content-Type": "application/json", "X-CSRFToken": csrf() },
       body: JSON.stringify(data)
     });
     var out = null;
     try { out = await resp.json(); } catch(e){ out = null; }
     state.saving = false;
-    if (resp.ok && out && out.ok){ data.mailSent = !!out.mailSent; state.done = data; renderWizard(true); return; }
+    if (resp.ok && out && out.ok){
+      var saved = out.entry; saved.mailSent = !!out.mailSent; saved.mailNeeded = !!out.mailNeeded;
+      entries.unshift({ id: out.id, d: out.entry }); computeLedger(); renderToday();
+      state.done = saved; renderWizard(true); return;
+    }
     renderWizard();
     toast(out && out.error ? out.error :
           (resp.status === 403 || resp.redirected) ? "Sesja wygasła lub brak uprawnień. Zaloguj się ponownie." :
@@ -329,7 +398,7 @@ function renderDone(w){
   w.appendChild(el("div",{class:"alert alert-success"},[ el("div",{class:"app-done-title",text:"✓ Formularz wysłany"}), document.createTextNode("Wpis z " + dDate(d.start) + ", " + dTime(d.start) + " jest już w rejestrze.") ]));
   (d.niski_stan || []).forEach(function(k){
     var n = NAMES[k];
-    var a = el("div",{class:"alert alert-error"},[ el("b",{text: n.prod + ": " + fmt(d[k]) + " " + n.unit + " na magazynie."}), document.createTextNode(" To poniżej progu " + LIMITS[k] + " " + n.unit + ".") ]);
+    var a = el("div",{class:"alert alert-error"},[ el("b",{text: n.prod + ": " + qty(k, valOf(k,d)) + " na magazynie."}), document.createTextNode(" To poniżej progu " + LIMITS[k] + " " + n.unit + ".") ]);
     a.appendChild(el("div",{style:"margin-top:6px;font-size:12.5px",text: d.mailSent ? "Zgłoszenie zostało wysłane e-mailem do odbiorców powiadomień." : "Powiadomienie e-mail nie zostało wysłane – przekaż informację telefonicznie lub osobiście."}));
     w.appendChild(a);
   });
@@ -339,5 +408,8 @@ function renderDone(w){
   ]));
 }
 
+
 newEntry();
+renderToday();
+setInterval(renderToday, 60000);
 })();

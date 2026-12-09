@@ -20,8 +20,32 @@
     </div>
   </div>
 
+  <div class="app-today-r" id="today-r" role="status" hidden></div>
   <div class="process-grid" id="stock"></div>
   <p class="app-status" id="reg-status"></p>
+
+  <div class="card" id="salt-card">
+    <div class="card-header"><h3>Magazyn – dostawy</h3><span class="section-id" id="salt-now"></span></div>
+    <div class="card-body">
+      <p class="app-hint" style="margin-bottom:14px">Wpisz każdą dostawę soli (w workach) i środków Eurocept (w litrach). Stan magazynu liczy się sam: dostawy minus to, co technicy wsypali lub dolali w formularzu. „Inwentaryzacja” ustawia stan od nowa – użyj jej na start i po fizycznym przeliczeniu.</p>
+      <div class="form-row app-salt-form">
+        <div class="form-group"><label for="dl-prod">Produkt</label><select class="form-control app-text" id="dl-prod"><option value="sol">Sól zmiękczająca (worki)</option><option value="p138">Eurocept P138S (l)</option><option value="d280">Eurocept D280 (l)</option></select></div>
+        <div class="form-group"><label for="dl-type">Rodzaj</label><select class="form-control app-text" id="dl-type"><option value="dostawa">Dostawa</option><option value="inwentaryzacja">Inwentaryzacja</option></select></div>
+        <div class="form-group"><label for="dl-date">Data i godzina</label><input class="form-control app-text" type="datetime-local" id="dl-date"></div>
+        <div class="form-group"><label for="dl-n" id="dl-n-label">Ilość [worki]</label><input class="form-control app-text" id="dl-n" type="text" inputmode="decimal" autocomplete="off"></div>
+        <div class="form-group"><button class="btn btn-primary" id="dl-add" type="button">Dodaj</button></div>
+      </div>
+      <div class="app-err" id="dl-err"></div>
+      <div class="app-tablewrap" style="margin-top:12px">
+        <table class="data-table app-dl">
+          <thead><tr><th>Data</th><th>Produkt</th><th>Rodzaj</th><th>Ilość</th><th class="adm-col" hidden></th></tr></thead>
+          <tbody id="dl-body"></tbody>
+        </table>
+      </div>
+      <div class="app-dl-toggle" style="margin-top:12px"><button class="btn btn-secondary btn-sm" id="dl-toggle" type="button" aria-controls="dl-body" hidden></button></div>
+      <div class="app-empty" id="dl-empty">Brak wpisów magazynowych. Zacznij od inwentaryzacji każdego produktu – wpisz, ile jest teraz na magazynie.</div>
+    </div>
+  </div>
 
   <div class="card">
     <div class="card-header"><h3>Wpisy</h3><span class="section-id">Czerwone pola: poniżej progu lub „Nie”</span><span class="badge-count" id="count" hidden></span></div>
@@ -31,9 +55,9 @@
           <tr>
             <th class="sticky" rowspan="2">Data</th>
             <th rowspan="2">Godzina</th>
-            <th colspan="3">Sól zmiękczająca</th>
-            <th colspan="2">Eurocept P138S</th>
-            <th colspan="2">Eurocept D280</th>
+            <th colspan="4">Sól zmiękczająca</th>
+            <th colspan="3">Eurocept P138S</th>
+            <th colspan="3">Eurocept D280</th>
             <th rowspan="2">Zrzut wody do kanału (przyczyna)</th>
             <th colspan="6">Nastawy zaworów i pomp – kolektor C.O. (wartość nastawy)</th>
             <th rowspan="2">Ciśnienie wody miejskiej [bar]</th>
@@ -45,9 +69,9 @@
             <th rowspan="2" class="adm-col" hidden></th>
           </tr>
           <tr>
-            <th>Zbiornik duży [%]</th><th>Zbiornik mały [%]</th><th>Magazyn [worki]</th>
-            <th>Zbiornik [%]</th><th>Magazyn [l]</th>
-            <th>Zbiornik [%]</th><th>Magazyn [l]</th>
+            <th>Zbiornik duży [%]</th><th>Zbiornik mały [%]</th><th>Wsypano [worki]</th><th>Stan magazynu po [worki]</th>
+            <th>Zbiornik [%]</th><th>Dolano [l]</th><th>Stan magazynu po [l]</th>
+            <th>Zbiornik [%]</th><th>Dolano [l]</th><th>Stan magazynu po [l]</th>
             <th>Pompa 1</th><th>Pompa 2</th><th>Pompa 3</th><th>Pompa 4</th><th>Zawór 1</th><th>Zawór 2</th>
           </tr>
         </thead>
