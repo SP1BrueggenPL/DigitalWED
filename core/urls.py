@@ -6,6 +6,8 @@ from . import user_admin_views, user_import
 urlpatterns = [
     path('', views.dashboard, name='dashboard'),
     path('login/', views.login_view, name='login'),
+    path('login/haslo/', views.login_haslo, name='login_haslo'),
+    path('login/nowe-haslo/', views.login_nowe_haslo, name='login_nowe_haslo'),
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),
     path('uzytkownicy/', user_admin_views.user_list, name='user_list'),
     path('uzytkownicy/import/', user_import.user_import, name='user_import'),
